@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Goal Hunter AI</title>
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Arial, sans-serif;
+}
+
+body{
+    background:#0f172a;
+    color:white;
+    padding:20px;
+}
+
+.container{
+    max-width:1200px;
+    margin:auto;
+}
+
+h1{
+    text-align:center;
+    margin-bottom:20px;
+    color:#38bdf8;
+}
+
+.card{
+    background:#1e293b;
+    border-radius:15px;
+    padding:20px;
+    margin-bottom:20px;
+    box-shadow:0 0 15px rgba(0,0,0,0.4);
+}
+
+button, select{
+    width:100%;
+    padding:12px;
+    margin-top:10px;
+    border:none;
+    border-radius:10px;
+    font-size:16px;
+}
+
+button{
+    background:#38bdf8;
+    color:#000;
+    font-weight:bold;
+    cursor:pointer;
+    transition:0.3s;
+}
+
+button:hover{
+    background:#0ea5e9;
+}
+
+.match{
+    background:#334155;
+    border-radius:12px;
+    padding:15px;
+    margin-top:15px;
+}
+
+.badge{
+    display:inline-block;
+    padding:6px 12px;
+    border-radius:20px;
+    font-size:13px;
+    font-weight:bold;
+    margin-top:10px;
+}
+
+.green{
+    background:#16a34a;
+}
+
+.yellow{
+    background:#eab308;
+    color:black;
+}
+
+.red{
+    background:#dc2626;
+}
+
+.stats{
+    margin-top:10px;
+    line-height:1.8;
+}
+
+.loading{
+    text-align:center;
+    margin-top:20px;
+    color:#38bdf8;
+}
+
+.header-box{
+    background:#111827;
+    border-radius:15px;
+    padding:15px;
+    margin-bottom:20px;
+    text-align:center;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header-box">
+        <h1>⚽ Goal Hunter AI</h1>
+        <p>
+            Detector inteligente de oportunidades de gol
+        </p>
+    </div>
+
+    <div class="card">
+
+        <label>
+            Mercado de análisis
+        </label>
+
+        <select id="market">
+            <option value="05HT">Over 0.5 Primer Tiempo</option>
+            <option value="15HT">Over 1.5 Primer Tiempo</option>
+            <option value="05ST">Over 0.5 Segundo Tiempo</option>
+            <option value="15ST">Over 1.5 Segundo Tiempo</option>
+        </select>
+
+        <button onclick="buscarPartidos()">
+            Buscar oportunidades ⚽
+        </button>
+
+    </div>
+
+    <div id="resultados"></div>
+
+</div>
+
+<script>
+
+const API_KEY = "4b1ecc5c5ea39aa26ea3e629ffac7ef4";
+
+async function buscarPartidos() {
+
+    const resultados = document.getElementById("resultados");
+    const market = document.getElementById("market").value;
+
+    resultados.innerHTML = `
+        <div class="card">
+            🔄 Analizando partidos...
+        </div>
+    `;
+
+    try {
+
+        const response = await fetch("https://v3.football.api-sports.io/fixtures?live=all", {
+            method: "GET",
+            headers: {
+                "x-apisports-key": API_KEY
+            }
+        });
+
+        const data = await response.json();
+
+        // FUNCION PARA BUSCAR ESTADISTICAS REALES
+        async function obtenerEstadisticas(fixtureId){
+
+            try {
+
+                const statsResponse = await fetch(
+                    `https://v3.football.api-sports.io/fixtures/statistics?fixture=${fixtureId}`,
+                    {
+                        method: "GET",
+                        headers: {
+                            "x-apisports-key": API_KEY
+                        }
+                    }
+                );
+
+                const statsData = await statsResponse.json();
+
+                return statsData.response || [];
+
+            } catch(error){
+
+                console.log(error);
+                return [];
+            }
+        }
+
+        console.log(data);
+
+        resultados.innerHTML = "";
+
+        console.log(data);
+
+        if (!data.response || data.response.length === 0) {
+            resultados.innerHTML = `
+                <div class="card">
+                    ⚠️ No hay partidos en vivo.
+                </div>
+            `;
+            return;
+        }
+
+        let ligas = {};
+
+        for (const partido of data.response) {
+
+            const fixtureId = partido.fixture.id;
+            const statistics = await obtenerEstadisticas(fixtureId);
+
+            const liga = partido.league.name;
+            const home = partido.teams.home.name;
+            const away = partido.teams.away.name;
+            const minuto = partido.fixture.status.elapsed || 0;
+
+            const golesHome = partido.goals.home || 0;
+            const golesAway = partido.goals.away || 0;
+            const goles = golesHome + golesAway;
+
+            let probabilidad = 0;
+            let nivel = "BAJA";
+            let color = "red";
+
+            // EXTRAER ESTADISTICAS
+            function buscarStat(lista, tipo){
+                const item = lista.find(s => s.type === tipo);
+                return item ? item.value || 0 : 0;
+            }
+
+            const homeStats = statistics[0]?.statistics || [];
+            const awayStats = statistics[1]?.statistics || [];
+
+            let tirosPuerta =
+                Number(buscarStat(homeStats, "Shots on Goal")) +
+                Number(buscarStat(awayStats, "Shots on Goal"));
+
+            let tirosTotales =
+                Number(buscarStat(homeStats, "Total Shots")) +
+                Number(buscarStat(awayStats, "Total Shots"));
+
+            let ataquesPeligrosos =
+                Number(buscarStat(homeStats, "Dangerous Attacks")) +
+                Number(buscarStat(awayStats, "Dangerous Attacks"));
+
+            let posesionHome = buscarStat(homeStats, "Ball Possession") || "50%";
+            let posesionAway = buscarStat(awayStats, "Ball Possession") || "50%";
+
+            // ANALISIS SIMPLE
+            if (
+                minuto >= 15 &&
+                minuto <= 45 &&
+                goles <= 1 &&
+                tirosPuerta >= 5 &&
+                ataquesPeligrosos >= 35
+            ) {
+                probabilidad = 88;
+                nivel = "ALTA";
+                color = "green";
+            }
+            else if (
+                minuto >= 10 &&
+                minuto <= 35 &&
+                tirosPuerta >= 3
+            ) {
+                probabilidad = 74;
+                nivel = "MEDIA";
+                color = "yellow";
+            }
+
+            if (probabilidad >= 70) {
+
+                if (!ligas[liga]) {
+                    ligas[liga] = [];
+                }
+
+                ligas[liga].push({
+                    tirosPuerta,
+                    tirosTotales,
+                    ataquesPeligrosos,
+                    posesionHome,
+                    posesionAway,
+                    home,
+                    away,
+                    minuto,
+                    goles,
+                    probabilidad,
+                    nivel,
+                    color
+                });
+            }
+        }
+
+        Object.keys(ligas).forEach(liga => {
+
+            const top3 = ligas[liga]
+                .sort((a, b) => b.probabilidad - a.probabilidad)
+                .slice(0, 3);
+
+            resultados.innerHTML += `
+                <div class="card">
+                    <h2>🏆 ${liga}</h2>
+                </div>
+            `;
+
+            top3.forEach(jogo => {
+
+                resultados.innerHTML += `
+                    <div class="match">
+
+                        <h2>${jogo.home} vs ${jogo.away}</h2>
+
+                        <div class="stats">
+                            ⏱️ Minuto: ${jogo.minuto}<br>
+                            ⚽ Goles: ${jogo.goles}<br>
+                            📊 Mercado: ${traducirMercado(market)}<br>
+                            🎯 Tiros a puerta: ${jogo.tirosPuerta}<br>
+                            🚀 Remates totales: ${jogo.tirosTotales}<br>
+                            ⚡ Ataques peligrosos: ${jogo.ataquesPeligrosos}<br>
+                            📈 Posesión: ${jogo.posesionHome} / ${jogo.posesionAway}<br>
+                            🔥 Probabilidad: ${jogo.probabilidad}%
+                        </div>
+
+                        <div class="badge ${jogo.color}">
+                            ${jogo.nivel}
+                        </div>
+
+                    </div>
+                `;
+            });
+        });
+
+    } catch (error) {
+
+        console.log(error);
+
+        resultados.innerHTML = `
+            <div class="card">
+                ❌ Error conectando con API.
+            </div>
+        `;
+    }
+}
+
+function traducirMercado(valor) {
+
+    if (valor === "05HT") return "Over 0.5 HT";
+    if (valor === "15HT") return "Over 1.5 HT";
+    if (valor === "05ST") return "Over 0.5 ST";
+    if (valor === "15ST") return "Over 1.5 ST";
+
+    return valor;
+}
+
+</script>
+
+</body>
+</html>
